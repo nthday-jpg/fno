@@ -1,0 +1,20 @@
+[project]
+name = "fourier-neural-operator"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "nthday-jpg", email = "nthao2432@clc.fitus.edu.vn" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "ipykernel>=7.4.0",
+    "torch>=2.15.0",
+]
+
+[project.scripts]
+fourier-neural-operator = "fourier_neural_operator:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
