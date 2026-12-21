@@ -4,7 +4,7 @@ import torch
 
 Tensor = torch.Tensor
 
-class SpectralConv(nn.Module):
+class SpectralConv2d(nn.Module):
     def __init__(self, mode1, mode2, in_channel) -> None:
         super().__init__()
         self.mode1, self.mode2 = mode1, mode2
