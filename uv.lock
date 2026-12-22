@@ -441,6 +441,7 @@ dependencies = [
     { name = "einops" },
     { name = "ipykernel" },
     { name = "torch" },
+    { name = "tqdm" },
     { name = "wandb" },
 ]
 
@@ -450,6 +451,7 @@ requires-dist = [
     { name = "einops", specifier = ">=0.8.2" },
     { name = "ipykernel", specifier = ">=7.4.0" },
     { name = "torch", specifier = ">=2.15.0" },
+    { name = "tqdm", specifier = ">=4.66.0" },
     { name = "wandb", specifier = ">=0.18.0" },
 ]
 

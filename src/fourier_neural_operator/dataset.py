@@ -45,6 +45,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from torch.utils.data import Dataset
+from tqdm.auto import tqdm
 
 Tensor = torch.Tensor
 
@@ -173,6 +174,8 @@ def solve_darcy(
     f: Tensor | None = None,
     tol: float = 1e-6,
     max_iter: int = 2000,
+    progress: bool = False,
+    desc: str = "Solving Darcy",
 ) -> tuple[Tensor, dict]:
     """Solve ``-div(a grad u) = f`` with zero Dirichlet BCs using batched CG.
 
@@ -181,6 +184,8 @@ def solve_darcy(
         f: Right-hand side of shape ``(B, N, N)``. Defaults to ones.
         tol: Relative residual tolerance.
         max_iter: Maximum CG iterations.
+        progress: Show a tqdm progress bar over CG iterations.
+        desc: Description for the progress bar.
 
     Returns:
         Tuple ``(u, info)`` where ``u`` has shape ``(B, N, N)`` and ``info``
@@ -203,7 +208,15 @@ def solve_darcy(
     iterations = 0
     rel = torch.ones(a.shape[0], device=a.device)
 
-    for it in range(1, max_iter + 1):
+    pbar = tqdm(
+        range(1, max_iter + 1),
+        desc=desc,
+        unit="it",
+        leave=False,
+        disable=not progress,
+        bar_format="{desc}: {n} iters [{elapsed}, {rate_fmt}] {postfix}",
+    )
+    for it in pbar:
         iterations = it
         ap = _darcy_operator(p, a)
         pap = (p * ap).sum(dim=(1, 2))
@@ -213,7 +226,12 @@ def solve_darcy(
         r = r - alpha[:, None, None] * ap
 
         rel = r.flatten(1).norm(dim=1) / f_norm
-        if rel.max().item() < tol:
+        max_rel = rel.max().item()
+        if progress:
+            pbar.set_postfix_str(f"rel={max_rel:.2e}")
+        if max_rel < tol:
+            pbar.total = it
+            pbar.refresh()
             break
 
         z = r / diag
@@ -238,6 +256,8 @@ def make_darcy_dataset(
     max_iter: int = 2000,
     seed: int = 42,
     device: torch.device | str = "cpu",
+    chunk_size: int = 64,
+    progress: bool = True,
 ) -> dict:
     """Generate a 2D Darcy flow dataset compatible with the 2D FNO.
 
@@ -258,7 +278,35 @@ def make_darcy_dataset(
         device=device,
         generator=generator,
     )
-    u, info = solve_darcy(a, tol=tol, max_iter=max_iter)
+
+    if chunk_size <= 0:
+        chunk_size = max(n_samples, 1)
+    chunks = [
+        (start, min(start + chunk_size, n_samples))
+        for start in range(0, n_samples, chunk_size)
+    ]
+    u_chunks: list[Tensor] = []
+    iterations = 0
+    max_residual = 0.0
+    chunk_bar = tqdm(
+        chunks, desc="Generating Darcy", unit="chunk", disable=not progress
+    )
+    for start, end in chunk_bar:
+        u_chunk, info = solve_darcy(
+            a[start:end],
+            tol=tol,
+            max_iter=max_iter,
+            progress=progress,
+            desc=f"CG [{start}:{end}]",
+        )
+        u_chunks.append(u_chunk)
+        iterations = max(iterations, int(info["iterations"]))
+        max_residual = max(
+            max_residual, float(info["relative_residual"].max())
+        )
+        chunk_bar.set_postfix_str(f"it={info['iterations']}, rel={max_residual:.2e}")
+
+    u = torch.cat(u_chunks, dim=0)
 
     return {
         "x": a.unsqueeze(-1),
@@ -271,8 +319,8 @@ def make_darcy_dataset(
             "tol": tol,
             "max_iter": max_iter,
             "seed": seed,
-            "iterations": info["iterations"],
-            "max_relative_residual": float(info["relative_residual"].max()),
+            "iterations": iterations,
+            "max_relative_residual": max_residual,
         },
     }
 
@@ -455,6 +503,7 @@ def main() -> None:
     parser.add_argument("--sigma", type=float, default=0.5)
     parser.add_argument("--tol", type=float, default=1e-6)
     parser.add_argument("--max-iter", type=int, default=2000)
+    parser.add_argument("--chunk-size", type=int, default=64)
     parser.add_argument(
         "--scales",
         type=str,
@@ -487,6 +536,8 @@ def main() -> None:
         tol=args.tol,
         max_iter=args.max_iter,
         seed=42,
+        chunk_size=args.chunk_size,
+        progress=True,
     )
     x_all, y_all = combined["x"], combined["y"]
     train = {

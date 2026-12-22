@@ -27,6 +27,7 @@ from typing import Any
 
 import torch
 from torch.utils.data import DataLoader
+from tqdm.auto import tqdm
 
 from accelerate import Accelerator
 from accelerate.utils import set_seed
@@ -146,6 +147,7 @@ def evaluate(
     model: torch.nn.Module,
     loader: DataLoader,
     accelerator: Accelerator,
+    desc: str = "Evaluating",
 ) -> dict[str, float]:
     """Compute relative L2 error and MSE over ``loader`` across processes."""
     was_training = model.training
@@ -156,7 +158,13 @@ def evaluate(
     total_sq_ref = torch.zeros((), device=device, dtype=torch.float64)
     total_numel = torch.zeros((), device=device, dtype=torch.float64)
 
-    for x, y in loader:
+    for x, y in tqdm(
+        loader,
+        desc=desc,
+        unit="batch",
+        leave=False,
+        disable=not accelerator.is_main_process,
+    ):
         x = x.to(device, non_blocking=True)
         y = y.to(device, non_blocking=True)
         with accelerator.autocast():
@@ -245,6 +253,16 @@ def train(config: TrainConfig) -> dict[str, Any]:
         out_channel=config.out_channel,
         hidden=config.hidden,
     )
+    if accelerator.is_main_process:
+        total_params = sum(p.numel() for p in model.parameters())
+        trainable_params = sum(
+            p.numel() for p in model.parameters() if p.requires_grad
+        )
+        print(
+            f"[model] parameters: {total_params:,} total, "
+            f"{trainable_params:,} trainable",
+            flush=True,
+        )
 
     start_epoch = 0
     resume_path = config.resume.strip()
@@ -286,7 +304,13 @@ def train(config: TrainConfig) -> dict[str, Any]:
     best_epoch = -1
     final_metrics: dict[str, Any] = {}
 
-    for epoch in range(start_epoch + 1, config.epochs + 1):
+    epoch_bar = tqdm(
+        range(start_epoch + 1, config.epochs + 1),
+        desc="Training",
+        unit="epoch",
+        disable=not accelerator.is_main_process,
+    )
+    for epoch in epoch_bar:
         resolution = train_dataset.sample_resolution(
             exclude_fine=config.train_exclude_fine
         )
@@ -304,7 +328,14 @@ def train(config: TrainConfig) -> dict[str, Any]:
         running_loss = torch.zeros((), device=accelerator.device, dtype=torch.float64)
         running_count = torch.zeros((), device=accelerator.device, dtype=torch.float64)
 
-        for x, y in train_loader:
+        batch_bar = tqdm(
+            train_loader,
+            desc=f"Epoch {epoch} (res={resolution})",
+            unit="batch",
+            leave=False,
+            disable=not accelerator.is_main_process,
+        )
+        for x, y in batch_bar:
             x = x.to(accelerator.device, non_blocking=True)
             y = y.to(accelerator.device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
@@ -318,6 +349,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
             batch_size = x.shape[0]
             running_loss += loss.detach().double() * batch_size
             running_count += float(batch_size)
+            batch_bar.set_postfix(loss=f"{loss.detach().item():.4e}")
 
         totals = accelerator.reduce(
             torch.stack([running_loss, running_count]), reduction="sum"
@@ -325,6 +357,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         train_loss = float((totals[0] / totals[1].clamp_min(1.0)).item())
         if wandb_run is not None:
             wandb.log({"train/loss": train_loss}, step=global_step)
+        epoch_bar.set_postfix(loss=f"{train_loss:.4e}", res=resolution)
         if accelerator.is_main_process:
             print(
                 f"[epoch {epoch}/{config.epochs}] res={resolution} "
@@ -336,7 +369,9 @@ def train(config: TrainConfig) -> dict[str, Any]:
         if should_eval:
             eval_metrics: dict[str, float] = {}
             for res, loader in eval_loaders.items():
-                metrics = evaluate(model, loader, accelerator)
+                metrics = evaluate(
+                    model, loader, accelerator, desc=f"Eval @{res}"
+                )
                 eval_metrics[f"eval@{res}/rel_l2"] = metrics["rel_l2"]
                 eval_metrics[f"eval@{res}/mse"] = metrics["mse"]
                 if res == fine_resolution:
