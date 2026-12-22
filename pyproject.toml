@@ -8,9 +8,11 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "accelerate>=1.0.0",
     "einops>=0.8.2",
     "ipykernel>=7.4.0",
     "torch>=2.15.0",
+    "wandb>=0.18.0",
 ]
 
 [project.scripts]

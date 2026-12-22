@@ -13,7 +13,7 @@ Typical usage::
 
     from fourier_neural_operator.dataset import make_darcy_dataset
 
-    data = make_darcy_dataset(n_samples=100, resolution=128, seed=0)
+    data = make_darcy_dataset(n_samples=100, resolution=128)
     x, y = data["x"], data["y"]  # shapes (100, 128, 128, 1)
 
 For multi-scale / super-resolution training, keep the fine-resolution dataset
@@ -236,7 +236,7 @@ def make_darcy_dataset(
     sigma: float = 0.5,
     tol: float = 1e-6,
     max_iter: int = 2000,
-    seed: int = 0,
+    seed: int = 42,
     device: torch.device | str = "cpu",
 ) -> dict:
     """Generate a 2D Darcy flow dataset compatible with the 2D FNO.
@@ -455,7 +455,6 @@ def main() -> None:
     parser.add_argument("--sigma", type=float, default=0.5)
     parser.add_argument("--tol", type=float, default=1e-6)
     parser.add_argument("--max-iter", type=int, default=2000)
-    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--scales",
         type=str,
@@ -480,24 +479,26 @@ def main() -> None:
     if scales[0] <= 0:
         raise ValueError("scales must be positive")
 
-    train = make_darcy_dataset(
-        n_samples=args.n_train,
+    combined = make_darcy_dataset(
+        n_samples=args.n_train + args.n_test,
         resolution=args.resolution,
         length_scale=args.length_scale,
         sigma=args.sigma,
         tol=args.tol,
         max_iter=args.max_iter,
-        seed=args.seed,
+        seed=42,
     )
-    test = make_darcy_dataset(
-        n_samples=args.n_test,
-        resolution=args.resolution,
-        length_scale=args.length_scale,
-        sigma=args.sigma,
-        tol=args.tol,
-        max_iter=args.max_iter,
-        seed=args.seed + 1,
-    )
+    x_all, y_all = combined["x"], combined["y"]
+    train = {
+        "x": x_all[: args.n_train],
+        "y": y_all[: args.n_train],
+        "meta": {**combined["meta"], "n_samples": args.n_train},
+    }
+    test = {
+        "x": x_all[args.n_train :],
+        "y": y_all[args.n_train :],
+        "meta": {**combined["meta"], "n_samples": args.n_test},
+    }
 
     payload = {
         "x_train": train["x"],
