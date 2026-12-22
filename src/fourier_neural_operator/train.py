@@ -298,13 +298,13 @@ def train(config: TrainConfig) -> dict[str, Any]:
     final_metrics: dict[str, Any] = {}
 
     epoch_bar = tqdm(
-        range(start_epoch + 1, config.epochs + 1),
+        total=max(config.epochs - start_epoch, 0),
         desc="Training",
         unit="epoch",
-        mininterval=1.0,
+        mininterval=0.1,
         disable=not accelerator.is_main_process,
     )
-    for epoch in epoch_bar:
+    for epoch in range(start_epoch + 1, config.epochs + 1):
         resolution = train_dataset.sample_resolution(
             exclude_fine=config.train_exclude_fine
         )
@@ -343,13 +343,12 @@ def train(config: TrainConfig) -> dict[str, Any]:
         train_loss = float((totals[0] / totals[1].clamp_min(1.0)).item())
         if wandb_run is not None:
             wandb.log({"train/loss": train_loss}, step=global_step)
-        epoch_bar.set_postfix(loss=f"{train_loss:.4e}", res=resolution)
-        if accelerator.is_main_process:
-            print(
-                f"[epoch {epoch}/{config.epochs}] res={resolution} "
-                f"train_loss={train_loss:.4e}",
-                flush=True,
-            )
+        epoch_bar.set_description(
+            f"Training [epoch {epoch}/{config.epochs}] res={resolution} "
+            f"loss={train_loss:.4e}",
+            refresh=False,
+        )
+        epoch_bar.update(1)
 
         should_eval = epoch % config.eval_every == 0 or epoch == config.epochs
         if should_eval:
@@ -415,10 +414,12 @@ def train(config: TrainConfig) -> dict[str, Any]:
                     output_dir / "last.pt",
                 )
 
+    epoch_bar.disable = True
+    epoch_bar.close()
+    accelerator.wait_for_everyone()
     if wandb_run is not None:
         wandb.finish()
-
-    accelerator.wait_for_everyone()
+    accelerator.end_training()
     return {"best_rel_l2": best_rel_l2, "best_epoch": best_epoch, **final_metrics}
 
 
