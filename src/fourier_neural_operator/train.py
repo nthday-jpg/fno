@@ -147,7 +147,6 @@ def evaluate(
     model: torch.nn.Module,
     loader: DataLoader,
     accelerator: Accelerator,
-    desc: str = "Evaluating",
 ) -> dict[str, float]:
     """Compute relative L2 error and MSE over ``loader`` across processes."""
     was_training = model.training
@@ -158,14 +157,7 @@ def evaluate(
     total_sq_ref = torch.zeros((), device=device, dtype=torch.float64)
     total_numel = torch.zeros((), device=device, dtype=torch.float64)
 
-    for x, y in tqdm(
-        loader,
-        desc=desc,
-        unit="batch",
-        leave=False,
-        mininterval=1.0,
-        disable=not accelerator.is_main_process,
-    ):
+    for x, y in loader:
         x = x.to(device, non_blocking=True)
         y = y.to(device, non_blocking=True)
         with accelerator.autocast():
@@ -330,15 +322,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         running_loss = torch.zeros((), device=accelerator.device, dtype=torch.float64)
         running_count = torch.zeros((), device=accelerator.device, dtype=torch.float64)
 
-        batch_bar = tqdm(
-            train_loader,
-            desc=f"Epoch {epoch} (res={resolution})",
-            unit="batch",
-            leave=False,
-            mininterval=1.0,
-            disable=not accelerator.is_main_process,
-        )
-        for x, y in batch_bar:
+        for x, y in train_loader:
             x = x.to(accelerator.device, non_blocking=True)
             y = y.to(accelerator.device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
@@ -371,9 +355,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         if should_eval:
             eval_metrics: dict[str, float] = {}
             for res, loader in eval_loaders.items():
-                metrics = evaluate(
-                    model, loader, accelerator, desc=f"Eval @{res}"
-                )
+                metrics = evaluate(model, loader, accelerator)
                 eval_metrics[f"eval@{res}/rel_l2"] = metrics["rel_l2"]
                 eval_metrics[f"eval@{res}/mse"] = metrics["mse"]
                 if res == fine_resolution:
