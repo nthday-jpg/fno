@@ -51,7 +51,7 @@ class FNO(nn.Module):
         self.lifting = nn.Linear(in_channel, hidden)
         self.projection = nn.Sequential(
             nn.Linear(hidden, hidden),
-            nn.ReLU(),
+            nn.GELU(),
             nn.Linear(hidden, out_channel),
         )
 
