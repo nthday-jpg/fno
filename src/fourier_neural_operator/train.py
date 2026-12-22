@@ -71,9 +71,9 @@ class TrainConfig:
     output_dir: str = "outputs"
     run_name: str = "fno-darcy"
 
-    # Model
-    mode1: int = 12
-    mode2: int = 12
+    # Model (must fit the smallest training scale: mode1 <= N//2, mode2 <= N//2+1)
+    mode1: int = 8
+    mode2: int = 9
     n_layers: int = 4
     hidden: int = 32
     in_channel: int = 1

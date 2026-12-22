@@ -20,12 +20,37 @@ class SpectralConv2d(nn.Module):
 
     def forward(self, input: Tensor)-> Tensor:
         orig_shape = input.shape[1:3]
-        spectrum = fft.rfftn(input, dim=(1,2)) 
+        orig_dtype = input.dtype
+        # FFTs do not support half precision reliably; compute in float32.
+        if input.dtype in (torch.float16, torch.bfloat16):
+            input = input.float()
+
+        # Fail fast if the configured modes do not fit this resolution.
+        n1, n2 = input.shape[1], input.shape[2]
+        max_mode1 = n1 // 2
+        max_mode2 = n2 // 2 + 1
+        if self.mode1 > max_mode1 or self.mode2 > max_mode2:
+            raise ValueError(
+                f"SpectralConv2d configured with mode1={self.mode1}, "
+                f"mode2={self.mode2}, but input resolution {n1}x{n2} supports "
+                f"at most mode1={max_mode1}, mode2={max_mode2}. Reduce the "
+                f"modes or remove this resolution from the training scales."
+            )
+
+        spectrum = fft.rfftn(input, dim=(1,2))
         out_ft = torch.zeros_like(spectrum)
-        out_ft[:,:self.mode1, :self.mode2, :] = torch.einsum("bxyi,xyio->bxyo",spectrum[:,:self.mode1, :self.mode2, :], self.weights1)
-        out_ft[:, -self.mode1:, :self.mode2, :] = torch.einsum("bxyi,xyio->bxyo",spectrum[:, -self.mode1:, :self.mode2, :], self.weights2)
+        out_ft[:, :self.mode1, :self.mode2, :] = torch.einsum(
+            "bxyi,xyio->bxyo",
+            spectrum[:, :self.mode1, :self.mode2, :],
+            self.weights1,
+        )
+        out_ft[:, -self.mode1:, :self.mode2, :] = torch.einsum(
+            "bxyi,xyio->bxyo",
+            spectrum[:, -self.mode1:, :self.mode2, :],
+            self.weights2,
+        )
         output = fft.irfftn(out_ft, s=orig_shape, dim=(1, 2))
-        return output
+        return output.to(orig_dtype)
 
 class FNOBlock2d(nn.Module):
     def __init__(self, mode1: int, mode2: int, in_channel: 
