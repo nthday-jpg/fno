@@ -1,5 +1,3 @@
-from typing import Any
-
 from torch import fft
 import torch.nn as nn
 import torch
@@ -31,7 +29,7 @@ class SpectralConv2d(nn.Module):
 
 class FNOBlock2d(nn.Module):
     def __init__(self, mode1: int, mode2: int, in_channel: 
-                 int , use_gelu: bool) -> None:
+                 int , use_gelu: bool = True) -> None:
         super().__init__()
         self.use_gelu = use_gelu
 
@@ -47,6 +45,23 @@ class FNOBlock2d(nn.Module):
         return output
 
 class FNO(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, mode1: int, mode2: int, 
+                 n_layers: int, in_channel: int, out_channel: int,hidden: int) -> None:
         super().__init__()
-        
+        self.lifting = nn.Linear(in_channel, hidden)
+        self.projection = nn.Sequential(
+            nn.Linear(hidden, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, out_channel),
+        )
+
+        _fno_blocks = []
+        for i in range(n_layers):
+            _fno_blocks.append(FNOBlock2d(mode1, mode2, hidden))
+        self.fno_blocks = nn.Sequential(*_fno_blocks)
+
+    def forward(self, input: Tensor)->Tensor:
+        lifted = self.lifting(input)
+        v = self.fno_blocks(lifted)
+        projection = self.projection(v)
+        return projection
