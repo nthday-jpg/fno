@@ -420,6 +420,8 @@ def train(config: TrainConfig) -> dict[str, Any]:
     if wandb_run is not None:
         wandb.finish()
     accelerator.end_training()
+    if torch.distributed.is_available() and torch.distributed.is_initialized():
+        torch.distributed.destroy_process_group()
     return {"best_rel_l2": best_rel_l2, "best_epoch": best_epoch, **final_metrics}
 
 
