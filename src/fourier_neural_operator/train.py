@@ -370,12 +370,6 @@ def train(config: TrainConfig) -> dict[str, Any]:
                         f"eval@{res}/rel_l2"
                     ]
                 wandb.log(wandb_eval_metrics, step=global_step)
-            if accelerator.is_main_process:
-                summary = ", ".join(
-                    f"{key}={value:.4e}" for key, value in eval_metrics.items()
-                )
-                print(f"[eval epoch {epoch}] {summary}", flush=True)
-
             fine_rel_l2 = eval_metrics["eval/rel_l2"]
             final_metrics = {"epoch": epoch, **eval_metrics}
 
