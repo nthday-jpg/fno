@@ -10,11 +10,13 @@ class SpectralConv2d(nn.Module):
         self.mode1, self.mode2 = mode1, mode2
 
         scale = 1.0 / (in_channel * in_channel)
+        # Store real/imaginary parts as a real tensor so AMP GradScaler works
+        # (it does not support complex-valued parameters).
         self.weights1 = nn.Parameter(
-            scale * torch.randn(mode1, mode2, in_channel, in_channel, dtype=torch.cfloat)
+            scale * torch.randn(mode1, mode2, in_channel, in_channel, 2)
         )
         self.weights2 = nn.Parameter(
-            scale * torch.randn(mode1, mode2, in_channel, in_channel, dtype=torch.cfloat)
+            scale * torch.randn(mode1, mode2, in_channel, in_channel, 2)
         )
 
 
@@ -37,19 +39,22 @@ class SpectralConv2d(nn.Module):
                 f"modes or remove this resolution from the training scales."
             )
 
-        spectrum = fft.rfftn(input, dim=(1,2))
+        weights1 = torch.view_as_complex(self.weights1)
+        weights2 = torch.view_as_complex(self.weights2)
+
+        spectrum = fft.rfftn(input, dim=(1,2), norm="ortho")
         out_ft = torch.zeros_like(spectrum)
         out_ft[:, :self.mode1, :self.mode2, :] = torch.einsum(
             "bxyi,xyio->bxyo",
             spectrum[:, :self.mode1, :self.mode2, :],
-            self.weights1,
+            weights1,
         )
         out_ft[:, -self.mode1:, :self.mode2, :] = torch.einsum(
             "bxyi,xyio->bxyo",
             spectrum[:, -self.mode1:, :self.mode2, :],
-            self.weights2,
+            weights2,
         )
-        output = fft.irfftn(out_ft, s=orig_shape, dim=(1, 2))
+        output = fft.irfftn(out_ft, s=orig_shape, dim=(1, 2), norm="ortho")
         return output.to(orig_dtype)
 
 class FNOBlock2d(nn.Module):
