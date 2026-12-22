@@ -163,6 +163,7 @@ def evaluate(
         desc=desc,
         unit="batch",
         leave=False,
+        mininterval=1.0,
         disable=not accelerator.is_main_process,
     ):
         x = x.to(device, non_blocking=True)
@@ -308,6 +309,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         range(start_epoch + 1, config.epochs + 1),
         desc="Training",
         unit="epoch",
+        mininterval=1.0,
         disable=not accelerator.is_main_process,
     )
     for epoch in epoch_bar:
@@ -333,6 +335,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
             desc=f"Epoch {epoch} (res={resolution})",
             unit="batch",
             leave=False,
+            mininterval=1.0,
             disable=not accelerator.is_main_process,
         )
         for x, y in batch_bar:
@@ -349,7 +352,6 @@ def train(config: TrainConfig) -> dict[str, Any]:
             batch_size = x.shape[0]
             running_loss += loss.detach().double() * batch_size
             running_count += float(batch_size)
-            batch_bar.set_postfix(loss=f"{loss.detach().item():.4e}")
 
         totals = accelerator.reduce(
             torch.stack([running_loss, running_count]), reduction="sum"
