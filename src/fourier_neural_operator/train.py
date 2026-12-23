@@ -78,6 +78,7 @@ class TrainConfig:
     hidden: int = 32
     in_channel: int = 1
     out_channel: int = 1
+    padding: int = 0
 
     # Optimization
     epochs: int = 100
@@ -129,6 +130,8 @@ class TrainConfig:
             raise ValueError("eval_every must be positive")
         if self.lr <= 0:
             raise ValueError("lr must be positive")
+        if self.padding < 0:
+            raise ValueError("padding must be non-negative")
 
 
 def relative_l2_loss(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -257,6 +260,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         in_channel=config.in_channel,
         out_channel=config.out_channel,
         hidden=config.hidden,
+        padding=config.padding,
     )
     if accelerator.is_main_process:
         total_params = sum(p.numel() for p in model.parameters())
