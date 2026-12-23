@@ -225,6 +225,18 @@ def train(config: TrainConfig) -> dict[str, Any]:
     )
 
     pin_memory = accelerator.device.type == "cuda"
+    train_loaders = {
+        res: accelerator.prepare(
+            DataLoader(
+                train_dataset.at_resolution(res),
+                batch_size=config.batch_size,
+                shuffle=True,
+                num_workers=config.num_workers,
+                pin_memory=pin_memory,
+            )
+        )
+        for res in train_scales
+    }
     eval_loaders = {
         res: accelerator.prepare(
             DataLoader(
@@ -308,15 +320,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         resolution = train_dataset.sample_resolution(
             exclude_fine=config.train_exclude_fine
         )
-        train_loader = accelerator.prepare(
-            DataLoader(
-                train_dataset.at_resolution(resolution),
-                batch_size=config.batch_size,
-                shuffle=True,
-                num_workers=config.num_workers,
-                pin_memory=pin_memory,
-            )
-        )
+        train_loader = train_loaders[resolution]
 
         model.train()
         running_loss = torch.zeros((), device=accelerator.device, dtype=torch.float64)
