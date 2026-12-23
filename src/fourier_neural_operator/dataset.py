@@ -40,9 +40,6 @@ Command line usage::
 from __future__ import annotations
 
 import argparse
-import multiprocessing
-import os
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import torch
@@ -233,32 +230,6 @@ def solve_darcy(
     return x, info
 
 
-def _resolve_workers(workers: int | None) -> int:
-    """Resolve worker count: ``None`` or ``<= 0`` means all CPU cores."""
-    if workers is None or workers <= 0:
-        return os.cpu_count() or 1
-    return int(workers)
-
-
-def _init_solver_worker() -> None:
-    """Avoid N processes each spawning N intra-op threads (oversubscription)."""
-    torch.set_num_threads(1)
-
-
-def _solve_darcy_chunk(
-    a_chunk: Tensor,
-    tol: float,
-    max_iter: int,
-) -> tuple[Tensor, int, float]:
-    """Solve one chunk of samples; top-level so it can run in a worker process."""
-    u_chunk, info = solve_darcy(a_chunk, tol=tol, max_iter=max_iter)
-    return (
-        u_chunk,
-        int(info["iterations"]),
-        float(info["relative_residual"].max()),
-    )
-
-
 def make_darcy_dataset(
     n_samples: int,
     resolution: int = 32,
@@ -269,7 +240,6 @@ def make_darcy_dataset(
     seed: int = 42,
     device: torch.device | str = "cpu",
     chunk_size: int = 32,
-    workers: int | None = None,
     progress: bool = True,
 ) -> dict:
     """Generate a 2D Darcy flow dataset compatible with the 2D FNO.
@@ -298,65 +268,33 @@ def make_darcy_dataset(
         (start, min(start + chunk_size, n_samples))
         for start in range(0, n_samples, chunk_size)
     ]
-    u_chunks: list[Tensor | None] = [None] * len(chunks)
+    u_chunks: list[Tensor] = []
     iterations = 0
     max_residual = 0.0
-    resolved_workers = _resolve_workers(workers)
-    use_parallel = (
-        resolved_workers > 1
-        and len(chunks) > 1
-        and torch.device(device).type == "cpu"
-    )
     chunk_bar = tqdm(
         total=n_samples,
         desc="Generating Darcy",
         unit="sample",
         disable=not progress,
     )
-    if use_parallel:
-        # "spawn" is safe with PyTorch; fork after FFT/torch thread-pool setup
-        # can deadlock. Each worker solves full chunks independently.
-        mp_context = multiprocessing.get_context("spawn")
-        with ProcessPoolExecutor(
-            max_workers=min(resolved_workers, len(chunks)),
-            mp_context=mp_context,
-            initializer=_init_solver_worker,
-        ) as executor:
-            futures = {
-                executor.submit(
-                    _solve_darcy_chunk, a[start:end], tol, max_iter
-                ): (index, start, end)
-                for index, (start, end) in enumerate(chunks)
-            }
-            for future in as_completed(futures):
-                index, start, end = futures[future]
-                u_chunk, chunk_iterations, chunk_residual = future.result()
-                u_chunks[index] = u_chunk
-                iterations = max(iterations, chunk_iterations)
-                max_residual = max(max_residual, chunk_residual)
-                chunk_bar.update(end - start)
-                chunk_bar.set_postfix_str(
-                    f"it={chunk_iterations}, rel={max_residual:.2e}"
-                )
-    else:
-        for index, (start, end) in enumerate(chunks):
-            u_chunk, info = solve_darcy(
-                a[start:end],
-                tol=tol,
-                max_iter=max_iter,
-            )
-            u_chunks[index] = u_chunk
-            iterations = max(iterations, int(info["iterations"]))
-            max_residual = max(
-                max_residual, float(info["relative_residual"].max())
-            )
-            chunk_bar.update(end - start)
-            chunk_bar.set_postfix_str(
-                f"it={info['iterations']}, rel={max_residual:.2e}"
-            )
+    for start, end in chunks:
+        u_chunk, info = solve_darcy(
+            a[start:end],
+            tol=tol,
+            max_iter=max_iter,
+        )
+        u_chunks.append(u_chunk)
+        iterations = max(iterations, int(info["iterations"]))
+        max_residual = max(
+            max_residual, float(info["relative_residual"].max())
+        )
+        chunk_bar.update(end - start)
+        chunk_bar.set_postfix_str(
+            f"it={info['iterations']}, rel={max_residual:.2e}"
+        )
     chunk_bar.close()
 
-    u = torch.cat([chunk for chunk in u_chunks if chunk is not None], dim=0)
+    u = torch.cat(u_chunks, dim=0)
 
     return {
         "x": a.unsqueeze(-1),
@@ -555,15 +493,6 @@ def main() -> None:
     parser.add_argument("--max-iter", type=int, default=2000)
     parser.add_argument("--chunk-size", type=int, default=32)
     parser.add_argument(
-        "--workers",
-        type=int,
-        default=0,
-        help=(
-            "Worker processes for solving chunks on CPU; 0 auto-detects and "
-            "uses all CPU cores (default: 0)."
-        ),
-    )
-    parser.add_argument(
         "--scales",
         type=str,
         default=None,
@@ -596,7 +525,6 @@ def main() -> None:
         max_iter=args.max_iter,
         seed=42,
         chunk_size=args.chunk_size,
-        workers=args.workers,
         progress=True,
     )
     x_all, y_all = combined["x"], combined["y"]
