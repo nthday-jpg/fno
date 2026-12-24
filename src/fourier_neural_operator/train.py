@@ -91,6 +91,7 @@ class TrainConfig:
     eval_scales: str = "fine"  # "fine", "all", or comma-separated resolutions
     train_exclude_fine: bool = False
     augment_rotation: bool = True  # random 0/90/180/270-degree rotations
+    augment_flip: bool = True  # random horizontal/vertical flips
     num_workers: int = 0
 
     # Evaluation / checkpointing
@@ -227,9 +228,10 @@ def train(config: TrainConfig) -> dict[str, Any]:
         scales=train_scales,
         generator=train_generator,
         rotate=config.augment_rotation,
+        flip=config.augment_flip,
     )
     test_dataset = MultiScaleDarcyDataset(
-        x_test, y_test, scales=eval_resolutions, rotate=False
+        x_test, y_test, scales=eval_resolutions, rotate=False, flip=False
     )
 
     pin_memory = accelerator.device.type == "cuda"

@@ -325,19 +325,32 @@ def load_dataset(path: str | Path) -> dict:
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
-def _rotate_pair(x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
-    """Rotate a sample pair on the fly by a random 0/90/180/270 degrees."""
-    k = int(torch.randint(0, 4, (1,)).item())
-    if k:
-        x = torch.rot90(x, k, dims=(0, 1))
-        y = torch.rot90(y, k, dims=(0, 1))
+def _augment_pair(
+    x: Tensor, y: Tensor, rotate: bool, flip: bool
+) -> tuple[Tensor, Tensor]:
+    """Apply random 90-degree rotations and/or axis flips on the fly."""
+    if rotate:
+        k = int(torch.randint(0, 4, (1,)).item())
+        if k:
+            x = torch.rot90(x, k, dims=(0, 1))
+            y = torch.rot90(y, k, dims=(0, 1))
+    if flip:
+        do_flip_h, do_flip_v = torch.randint(0, 2, (2,)).tolist()
+        if do_flip_h:
+            x = torch.flip(x, dims=(0,))
+            y = torch.flip(y, dims=(0,))
+        if do_flip_v:
+            x = torch.flip(x, dims=(1,))
+            y = torch.flip(y, dims=(1,))
     return x, y
 
 
 class DarcyDataset(Dataset):
     """Simple PyTorch dataset wrapping Darcy ``x`` and ``y`` tensors."""
 
-    def __init__(self, x: Tensor, y: Tensor, rotate: bool = False) -> None:
+    def __init__(
+        self, x: Tensor, y: Tensor, rotate: bool = False, flip: bool = False
+    ) -> None:
         if x.shape[0] != y.shape[0]:
             raise ValueError(f"x and y batch sizes differ: {x.shape[0]} vs {y.shape[0]}")
         if rotate and x.shape[1] != x.shape[2]:
@@ -348,14 +361,15 @@ class DarcyDataset(Dataset):
         self.x = x
         self.y = y
         self.rotate = rotate
+        self.flip = flip
 
     def __len__(self) -> int:
         return self.x.shape[0]
 
     def __getitem__(self, index: int) -> tuple[Tensor, Tensor]:
         x, y = self.x[index], self.y[index]
-        if self.rotate:
-            x, y = _rotate_pair(x, y)
+        if self.rotate or self.flip:
+            x, y = _augment_pair(x, y, rotate=self.rotate, flip=self.flip)
         return x, y
 
 
@@ -412,6 +426,7 @@ class MultiScaleDarcyDataset(Dataset):
         mode: str = "area",
         generator: torch.Generator | None = None,
         rotate: bool = False,
+        flip: bool = False,
     ) -> None:
         if x.shape[0] != y.shape[0]:
             raise ValueError(f"x and y batch sizes differ: {x.shape[0]} vs {y.shape[0]}")
@@ -430,6 +445,7 @@ class MultiScaleDarcyDataset(Dataset):
         self.mode = mode
         self.generator = generator
         self.rotate = rotate
+        self.flip = flip
 
         if scales is None:
             scales = (16, 32, 64, self.fine_resolution)
@@ -447,8 +463,8 @@ class MultiScaleDarcyDataset(Dataset):
 
     def __getitem__(self, index: int) -> tuple[Tensor, Tensor]:
         x, y = self.x[index], self.y[index]
-        if self.rotate:
-            x, y = _rotate_pair(x, y)
+        if self.rotate or self.flip:
+            x, y = _augment_pair(x, y, rotate=self.rotate, flip=self.flip)
         return x, y
 
     def sample_resolution(self, exclude_fine: bool = False) -> int:
@@ -471,7 +487,9 @@ class MultiScaleDarcyDataset(Dataset):
     def at_resolution(self, resolution: int) -> DarcyDataset:
         """Return a (cached) dataset downsampled to ``resolution``."""
         if resolution == self.fine_resolution:
-            return DarcyDataset(self.x, self.y, rotate=self.rotate)
+            return DarcyDataset(
+                self.x, self.y, rotate=self.rotate, flip=self.flip
+            )
         if resolution not in self.scales:
             raise ValueError(
                 f"resolution {resolution} not in scales {self.scales}"
@@ -481,6 +499,7 @@ class MultiScaleDarcyDataset(Dataset):
                 downsample(self.x, resolution, mode=self.mode),
                 downsample(self.y, resolution, mode=self.mode),
                 rotate=self.rotate,
+                flip=self.flip,
             )
         return self._cache[resolution]
 
