@@ -78,10 +78,10 @@ class FNOBlock2d(nn.Module):
 class FNO(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
                  n_layers: int, in_channel: int, out_channel: int, hidden: int,
-                 padding: int = 0) -> None:
+                 padding: float = 0.0) -> None:
         super().__init__()
-        if padding < 0:
-            raise ValueError(f"padding must be non-negative, got {padding}")
+        if not 0.0 <= padding < 1.0:
+            raise ValueError(f"padding must be in [0, 1), got {padding}")
         self.padding = padding
         self.lifting = nn.Linear(in_channel, hidden)
         self.projection = nn.Sequential(
@@ -96,19 +96,19 @@ class FNO(nn.Module):
         self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
-        pad = self.padding
-        if pad > 0:
+        height, width = input.shape[1], input.shape[2]
+        # Dynamic padding: scale the ratio by the current input resolution.
+        pad_h = int(height * self.padding)
+        pad_w = int(width * self.padding)
+        if pad_h > 0 or pad_w > 0:
             # Input is (B, H, W, C): pad H and W only with zeros so the
             # periodic FFT sees a smoother, non-wrapping boundary.
-            if input.shape[1] <= pad or input.shape[2] <= pad:
-                raise ValueError(
-                    f"padding={pad} must be smaller than the spatial size "
-                    f"{tuple(input.shape[1:3])}"
-                )
-            input = F.pad(input, (0, 0, pad, pad, pad, pad))
+            input = F.pad(input, (0, 0, pad_w, pad_w, pad_h, pad_h))
         lifted = self.lifting(input)
         v = self.fno_blocks(lifted)
         projection = self.projection(v)
-        if pad > 0:
-            projection = projection[:, pad:-pad, pad:-pad, :]
+        if pad_h > 0 or pad_w > 0:
+            projection = projection[
+                :, pad_h:pad_h + height, pad_w:pad_w + width, :
+            ]
         return projection
