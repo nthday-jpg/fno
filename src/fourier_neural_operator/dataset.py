@@ -335,13 +335,17 @@ def _augment_pair(
             x = torch.rot90(x, k, dims=(0, 1))
             y = torch.rot90(y, k, dims=(0, 1))
     if flip:
-        do_flip_h, do_flip_v = torch.randint(0, 2, (2,)).tolist()
+        do_flip_h, do_flip_v, do_flip_diag = torch.randint(0, 2, (3,)).tolist()
         if do_flip_h:
             x = torch.flip(x, dims=(0,))
             y = torch.flip(y, dims=(0,))
         if do_flip_v:
             x = torch.flip(x, dims=(1,))
             y = torch.flip(y, dims=(1,))
+        if do_flip_diag:
+            # Reflect across the main diagonal (swap the two spatial axes).
+            x = x.transpose(0, 1)
+            y = y.transpose(0, 1)
     return x, y
 
 
@@ -353,9 +357,9 @@ class DarcyDataset(Dataset):
     ) -> None:
         if x.shape[0] != y.shape[0]:
             raise ValueError(f"x and y batch sizes differ: {x.shape[0]} vs {y.shape[0]}")
-        if rotate and x.shape[1] != x.shape[2]:
+        if (rotate or flip) and x.shape[1] != x.shape[2]:
             raise ValueError(
-                "rotation augmentation requires square spatial grids, got "
+                "rotation/flip augmentation requires square spatial grids, got "
                 f"{tuple(x.shape[1:3])}"
             )
         self.x = x
@@ -434,9 +438,9 @@ class MultiScaleDarcyDataset(Dataset):
             raise ValueError(
                 f"x and y resolutions differ: {x.shape[1]} vs {y.shape[1]}"
             )
-        if rotate and x.shape[1] != x.shape[2]:
+        if (rotate or flip) and x.shape[1] != x.shape[2]:
             raise ValueError(
-                "rotation augmentation requires square spatial grids, got "
+                "rotation/flip augmentation requires square spatial grids, got "
                 f"{tuple(x.shape[1:3])}"
             )
         self.fine_resolution = x.shape[1]
