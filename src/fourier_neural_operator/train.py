@@ -90,6 +90,7 @@ class TrainConfig:
     scales: str = ""  # comma-separated; empty uses scales from dataset meta
     eval_scales: str = "fine"  # "fine", "all", or comma-separated resolutions
     train_exclude_fine: bool = False
+    augment_rotation: bool = True  # random 0/90/180/270-degree rotations
     num_workers: int = 0
 
     # Evaluation / checkpointing
@@ -221,10 +222,14 @@ def train(config: TrainConfig) -> dict[str, Any]:
     train_generator = torch.Generator()
     train_generator.manual_seed(SEED)
     train_dataset = MultiScaleDarcyDataset(
-        x_train, y_train, scales=train_scales, generator=train_generator
+        x_train,
+        y_train,
+        scales=train_scales,
+        generator=train_generator,
+        rotate=config.augment_rotation,
     )
     test_dataset = MultiScaleDarcyDataset(
-        x_test, y_test, scales=eval_resolutions
+        x_test, y_test, scales=eval_resolutions, rotate=False
     )
 
     pin_memory = accelerator.device.type == "cuda"

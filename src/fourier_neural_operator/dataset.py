@@ -325,20 +325,38 @@ def load_dataset(path: str | Path) -> dict:
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
+def _rotate_pair(x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
+    """Rotate a sample pair on the fly by a random 0/90/180/270 degrees."""
+    k = int(torch.randint(0, 4, (1,)).item())
+    if k:
+        x = torch.rot90(x, k, dims=(0, 1))
+        y = torch.rot90(y, k, dims=(0, 1))
+    return x, y
+
+
 class DarcyDataset(Dataset):
     """Simple PyTorch dataset wrapping Darcy ``x`` and ``y`` tensors."""
 
-    def __init__(self, x: Tensor, y: Tensor) -> None:
+    def __init__(self, x: Tensor, y: Tensor, rotate: bool = False) -> None:
         if x.shape[0] != y.shape[0]:
             raise ValueError(f"x and y batch sizes differ: {x.shape[0]} vs {y.shape[0]}")
+        if rotate and x.shape[1] != x.shape[2]:
+            raise ValueError(
+                "rotation augmentation requires square spatial grids, got "
+                f"{tuple(x.shape[1:3])}"
+            )
         self.x = x
         self.y = y
+        self.rotate = rotate
 
     def __len__(self) -> int:
         return self.x.shape[0]
 
     def __getitem__(self, index: int) -> tuple[Tensor, Tensor]:
-        return self.x[index], self.y[index]
+        x, y = self.x[index], self.y[index]
+        if self.rotate:
+            x, y = _rotate_pair(x, y)
+        return x, y
 
 
 def downsample(
@@ -393,6 +411,7 @@ class MultiScaleDarcyDataset(Dataset):
         scales: tuple[int, ...] | list[int] | None = None,
         mode: str = "area",
         generator: torch.Generator | None = None,
+        rotate: bool = False,
     ) -> None:
         if x.shape[0] != y.shape[0]:
             raise ValueError(f"x and y batch sizes differ: {x.shape[0]} vs {y.shape[0]}")
@@ -400,11 +419,17 @@ class MultiScaleDarcyDataset(Dataset):
             raise ValueError(
                 f"x and y resolutions differ: {x.shape[1]} vs {y.shape[1]}"
             )
+        if rotate and x.shape[1] != x.shape[2]:
+            raise ValueError(
+                "rotation augmentation requires square spatial grids, got "
+                f"{tuple(x.shape[1:3])}"
+            )
         self.fine_resolution = x.shape[1]
         self.x = x
         self.y = y
         self.mode = mode
         self.generator = generator
+        self.rotate = rotate
 
         if scales is None:
             scales = (16, 32, 64, self.fine_resolution)
@@ -421,7 +446,10 @@ class MultiScaleDarcyDataset(Dataset):
         return self.x.shape[0]
 
     def __getitem__(self, index: int) -> tuple[Tensor, Tensor]:
-        return self.x[index], self.y[index]
+        x, y = self.x[index], self.y[index]
+        if self.rotate:
+            x, y = _rotate_pair(x, y)
+        return x, y
 
     def sample_resolution(self, exclude_fine: bool = False) -> int:
         """Pick a scale uniformly at random.
@@ -443,7 +471,7 @@ class MultiScaleDarcyDataset(Dataset):
     def at_resolution(self, resolution: int) -> DarcyDataset:
         """Return a (cached) dataset downsampled to ``resolution``."""
         if resolution == self.fine_resolution:
-            return DarcyDataset(self.x, self.y)
+            return DarcyDataset(self.x, self.y, rotate=self.rotate)
         if resolution not in self.scales:
             raise ValueError(
                 f"resolution {resolution} not in scales {self.scales}"
@@ -452,6 +480,7 @@ class MultiScaleDarcyDataset(Dataset):
             self._cache[resolution] = DarcyDataset(
                 downsample(self.x, resolution, mode=self.mode),
                 downsample(self.y, resolution, mode=self.mode),
+                rotate=self.rotate,
             )
         return self._cache[resolution]
 
