@@ -183,7 +183,7 @@ def evaluate(
 
 
 def train(config: TrainConfig) -> dict[str, Any]:
-    accelerator = Accelerator()
+    accelerator = Accelerator(step_scheduler_with_optimizer=False)
     set_seed(SEED)
 
     output_dir = Path(config.output_dir)
@@ -274,21 +274,36 @@ def train(config: TrainConfig) -> dict[str, Any]:
         )
 
     start_epoch = 0
+    resume_checkpoint: dict[str, Any] | None = None
     resume_path = config.resume.strip()
     if resume_path == "auto":
         resume_path = str(output_dir / "last.pt")
     if resume_path:
-        checkpoint = torch.load(resume_path, map_location="cpu", weights_only=False)
-        state = checkpoint.get("model", checkpoint)
+        resume_checkpoint = torch.load(
+            resume_path, map_location="cpu", weights_only=False
+        )
+        state = resume_checkpoint.get("model", resume_checkpoint)
         model.load_state_dict(state)
-        start_epoch = int(checkpoint.get("epoch", 0))
+        start_epoch = int(resume_checkpoint.get("epoch", 0))
         if accelerator.is_main_process:
             print(f"[resume] loaded {resume_path} at epoch {start_epoch}", flush=True)
 
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.lr, weight_decay=config.weight_decay
     )
-    model, optimizer = accelerator.prepare(model, optimizer)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=config.epochs
+    )
+    if resume_checkpoint is not None:
+        if "scheduler" in resume_checkpoint:
+            scheduler.load_state_dict(resume_checkpoint["scheduler"])
+            for group in optimizer.param_groups:
+                group["lr"] = scheduler.get_last_lr()[0]
+        elif start_epoch > 0:
+            # Backward compatibility with checkpoints saved without scheduler state.
+            for _ in range(start_epoch):
+                scheduler.step()
+    model, optimizer, scheduler = accelerator.prepare(model, optimizer, scheduler)
 
     wandb_run = None
     if accelerator.is_main_process:
@@ -345,12 +360,18 @@ def train(config: TrainConfig) -> dict[str, Any]:
             running_loss += loss.detach().double() * batch_size
             running_count += float(batch_size)
 
+        scheduler.step()
+        current_lr = float(optimizer.param_groups[0]["lr"])
+
         totals = accelerator.reduce(
             torch.stack([running_loss, running_count]), reduction="sum"
         )
         train_loss = float((totals[0] / totals[1].clamp_min(1.0)).item())
         if wandb_run is not None:
-            wandb.log({"train/loss": train_loss}, step=global_step)
+            wandb.log(
+                {"train/loss": train_loss, "train/lr": current_lr},
+                step=global_step,
+            )
         epoch_bar.set_description(
             f"Training [epoch {epoch}/{config.epochs}] res={resolution} "
             f"loss={train_loss:.4e}",
@@ -385,6 +406,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
             if accelerator.is_main_process:
                 checkpoint_payload = {
                     "model": accelerator.unwrap_model(model).state_dict(),
+                    "scheduler": scheduler.state_dict(),
                     "config": asdict(config),
                     "epoch": epoch,
                     "global_step": global_step,
@@ -408,6 +430,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
                 accelerator.save(
                     {
                         "model": accelerator.unwrap_model(model).state_dict(),
+                        "scheduler": scheduler.state_dict(),
                         "config": asdict(config),
                         "epoch": epoch,
                         "global_step": global_step,
