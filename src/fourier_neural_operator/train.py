@@ -79,7 +79,6 @@ class TrainConfig:
     in_channel: int = 1
     out_channel: int = 1
     padding: float = 0.0  # padding ratio in [0, 1), scaled per input resolution
-    grid_position: bool = True  # append normalized (x, y) coordinate channels
 
     # Optimization
     epochs: int = 100
@@ -267,7 +266,6 @@ def train(config: TrainConfig) -> dict[str, Any]:
         out_channel=config.out_channel,
         hidden=config.hidden,
         padding=config.padding,
-        grid_position=config.grid_position,
     )
     if accelerator.is_main_process:
         total_params = sum(p.numel() for p in model.parameters())

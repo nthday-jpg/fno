@@ -78,14 +78,12 @@ class FNOBlock2d(nn.Module):
 class FNO(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
                  n_layers: int, in_channel: int, out_channel: int, hidden: int,
-                 padding: float = 0.0, grid_position: bool = True) -> None:
+                 padding: float = 0.0) -> None:
         super().__init__()
         if not 0.0 <= padding < 1.0:
             raise ValueError(f"padding must be in [0, 1), got {padding}")
         self.padding = padding
-        self.grid_position = grid_position
-        lifted_channels = in_channel + 2 if grid_position else in_channel
-        self.lifting = nn.Linear(lifted_channels, hidden)
+        self.lifting = nn.Linear(in_channel, hidden)
         self.projection = nn.Sequential(
             nn.Linear(hidden, hidden),
             nn.GELU(),
@@ -99,18 +97,6 @@ class FNO(nn.Module):
 
     def forward(self, input: Tensor)->Tensor:
         height, width = input.shape[1], input.shape[2]
-        if self.grid_position:
-            # Append normalized (x, y) coordinates as two extra channels.
-            ys = torch.linspace(
-                -1.0, 1.0, height, device=input.device, dtype=input.dtype
-            )
-            xs = torch.linspace(
-                -1.0, 1.0, width, device=input.device, dtype=input.dtype
-            )
-            grid_y, grid_x = torch.meshgrid(ys, xs, indexing="ij")
-            grid = torch.stack((grid_x, grid_y), dim=-1).unsqueeze(0)
-            grid = grid.expand(input.shape[0], -1, -1, -1)
-            input = torch.cat((input, grid), dim=-1)
         # Dynamic padding: scale the ratio by the current input resolution.
         pad_h = int(height * self.padding)
         pad_w = int(width * self.padding)
