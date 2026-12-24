@@ -184,7 +184,7 @@ def evaluate(
 
 
 def train(config: TrainConfig) -> dict[str, Any]:
-    accelerator = Accelerator(step_scheduler_with_optimizer=False)
+    accelerator = Accelerator()
     set_seed(SEED)
 
     output_dir = Path(config.output_dir)
@@ -296,19 +296,16 @@ def train(config: TrainConfig) -> dict[str, Any]:
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.lr, weight_decay=config.weight_decay
     )
+    model, optimizer = accelerator.prepare(model, optimizer)
+    # Create the scheduler on the prepared optimizer so PyTorch tracks the
+    # optimizer.step() calls that actually run (including mixed precision).
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=config.epochs
     )
-    if resume_checkpoint is not None:
-        if "scheduler" in resume_checkpoint:
-            scheduler.load_state_dict(resume_checkpoint["scheduler"])
-            for group in optimizer.param_groups:
-                group["lr"] = scheduler.get_last_lr()[0]
-        elif start_epoch > 0:
-            # Backward compatibility with checkpoints saved without scheduler state.
-            for _ in range(start_epoch):
-                scheduler.step()
-    model, optimizer, scheduler = accelerator.prepare(model, optimizer, scheduler)
+    if resume_checkpoint is not None and "scheduler" in resume_checkpoint:
+        scheduler.load_state_dict(resume_checkpoint["scheduler"])
+        for group in optimizer.param_groups:
+            group["lr"] = scheduler.get_last_lr()[0]
 
     wandb_run = None
     if accelerator.is_main_process:
@@ -349,6 +346,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         model.train()
         running_loss = torch.zeros((), device=accelerator.device, dtype=torch.float64)
         running_count = torch.zeros((), device=accelerator.device, dtype=torch.float64)
+        optimizer_steps = 0
 
         for x, y in train_loader:
             x = x.to(accelerator.device, non_blocking=True)
@@ -359,13 +357,16 @@ def train(config: TrainConfig) -> dict[str, Any]:
             loss = relative_l2_loss(pred.float(), y.float())
             accelerator.backward(loss)
             optimizer.step()
+            optimizer_steps += 1
 
             global_step += 1
             batch_size = x.shape[0]
             running_loss += loss.detach().double() * batch_size
             running_count += float(batch_size)
 
-        scheduler.step()
+        # Scheduler must only advance after optimizer has stepped this epoch.
+        if optimizer_steps > 0:
+            scheduler.step()
         current_lr = float(optimizer.param_groups[0]["lr"])
 
         totals = accelerator.reduce(
