@@ -94,7 +94,7 @@ class FNO(nn.Module):
         _fno_blocks = []
         for i in range(n_layers-1):
             _fno_blocks.append(
-                FNOBlock2d(mode1, mode2, hidden, use_layernorm=False)
+                FNOBlock2d(mode1, mode2, hidden)
             )
         _fno_blocks.append(
                 FNOBlock2d(mode1, mode2, hidden, use_layernorm=False, use_gelu=False)
