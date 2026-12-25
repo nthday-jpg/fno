@@ -66,11 +66,12 @@ class FNOBlock2d(nn.Module):
 
         self.spectral = SpectralConv2d(mode1, mode2, in_channel)
         self.linear = nn.Linear(in_channel, in_channel)
+        self.norm = nn.LayerNorm(in_channel)
 
     def forward(self, input) -> Tensor:
         x1 = self.spectral(input)
         x2 = self.linear(input) 
-        output = x1 + x2
+        output = self.norm(x1 + x2)
         if self.use_gelu:
             output = nn.functional.gelu(output)
         return output
