@@ -69,12 +69,13 @@ class FNOBlock2d(nn.Module):
         self.norm = nn.LayerNorm(in_channel) if use_layernorm else nn.Identity()
 
     def forward(self, input) -> Tensor:
+        normed = self.norm(input)
         x1 = self.spectral(input)
         x2 = self.linear(input) 
-        output = self.norm(x1 + x2)
+        output = x1 + x2
         if self.use_gelu:
             output = nn.functional.gelu(output)
-        return output
+        return output + input
 
 class FNO(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
