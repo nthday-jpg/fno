@@ -93,13 +93,10 @@ class FNO(nn.Module):
         )
 
         _fno_blocks = []
-        for i in range(n_layers-1):
+        for i in range(n_layers):
             _fno_blocks.append(
                 FNOBlock2d(mode1, mode2, hidden)
-            )
-        _fno_blocks.append(
-                FNOBlock2d(mode1, mode2, hidden, use_layernorm=False, use_gelu=False)
-            )        
+            )  
         self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
