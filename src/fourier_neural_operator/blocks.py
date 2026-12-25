@@ -98,21 +98,22 @@ class FNO(nn.Module):
                 FNOBlock2d(mode1, mode2, hidden)
             )  
         _fno_blocks.append(
-            FNOBlock2d(mode1, mode2, hidden, use_gelu=False)
+            FNOBlock2d(mode1, mode2, hidden, use_gelu=False, use_layernorm=False)
             ) 
         self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
         height, width = input.shape[1], input.shape[2]
-        # Dynamic padding: scale the ratio by the current input resolution.
+        lifted = self.lifting(input)
+        # Dynamic padding: scale the ratio by the current input resolution
+        # and pad after lifting so the hidden features are padded.
         pad_h = int(height * self.padding)
         pad_w = int(width * self.padding)
         if pad_h > 0 or pad_w > 0:
-            # Input is (B, H, W, C): pad H and W only with zeros so the
+            # Lifted is (B, H, W, hidden): pad H and W only with zeros so the
             # periodic FFT sees a smoother, non-wrapping boundary.
-            input = F.pad(input, (0, 0, pad_w, pad_w, pad_h, pad_h))
-        lifted = self.lifting(input)
-        v = self.fno_blocks(lifted) + lifted
+            lifted = F.pad(lifted, (0, 0, pad_w, pad_w, pad_h, pad_h))
+        v = self.fno_blocks(lifted)
         projection = self.projection(v)
         if pad_h > 0 or pad_w > 0:
             projection = projection[
