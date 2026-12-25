@@ -316,6 +316,8 @@ def train(config: TrainConfig) -> dict[str, Any]:
                 "wandb is not installed; run `pip install wandb`"
             )
         wandb_run = wandb.init(
+            project=os.environ.get("WANDB_PROJECT", "fno"),
+            entity=os.environ.get("WANDB_ENTITY", "nthday-jpg-hcmus-vnu"),
             name=config.run_name,
             config={
                 **asdict(config),
