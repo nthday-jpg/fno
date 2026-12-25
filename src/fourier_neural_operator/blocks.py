@@ -60,13 +60,13 @@ class SpectralConv2d(nn.Module):
 
 class FNOBlock2d(nn.Module):
     def __init__(self, mode1: int, mode2: int, in_channel: 
-                 int , use_gelu: bool = True) -> None:
+                 int , use_gelu: bool = True, use_layernorm: bool = True) -> None:
         super().__init__()
         self.use_gelu = use_gelu
 
         self.spectral = SpectralConv2d(mode1, mode2, in_channel)
         self.linear = nn.Linear(in_channel, in_channel)
-        self.norm = nn.LayerNorm(in_channel)
+        self.norm = nn.LayerNorm(in_channel) if use_layernorm else nn.Identity()
 
     def forward(self, input) -> Tensor:
         x1 = self.spectral(input)
@@ -79,7 +79,7 @@ class FNOBlock2d(nn.Module):
 class FNO(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
                  n_layers: int, in_channel: int, out_channel: int, hidden: int,
-                 padding: float = 0.0) -> None:
+                 padding: float = 0.0, use_layernorm: bool = True) -> None:
         super().__init__()
         if not 0.0 <= padding < 1.0:
             raise ValueError(f"padding must be in [0, 1), got {padding}")
@@ -93,7 +93,9 @@ class FNO(nn.Module):
 
         _fno_blocks = []
         for i in range(n_layers):
-            _fno_blocks.append(FNOBlock2d(mode1, mode2, hidden))
+            _fno_blocks.append(
+                FNOBlock2d(mode1, mode2, hidden, use_layernorm=use_layernorm)
+            )
         self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
