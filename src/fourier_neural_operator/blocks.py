@@ -70,8 +70,8 @@ class FNOBlock2d(nn.Module):
 
     def forward(self, input) -> Tensor:
         normed = self.norm(input)
-        x1 = self.spectral(input)
-        x2 = self.linear(input) 
+        x1 = self.spectral(normed)
+        x2 = self.linear(normed) 
         output = x1 + x2
         if self.use_gelu:
             output = nn.functional.gelu(output)
