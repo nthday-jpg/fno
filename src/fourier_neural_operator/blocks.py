@@ -71,11 +71,11 @@ class FNOBlock2d(nn.Module):
     def forward(self, input) -> Tensor:
         normed = self.norm(input)
         x1 = self.spectral(normed)
-        x2 = self.linear(normed) 
+        x2 = self.linear(normed) + input
         output = x1 + x2
         if self.use_gelu:
             output = nn.functional.gelu(output)
-        return output + input
+        return output
 
 class FNO(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
@@ -93,10 +93,13 @@ class FNO(nn.Module):
         )
 
         _fno_blocks = []
-        for i in range(n_layers):
+        for i in range(n_layers-1):
             _fno_blocks.append(
                 FNOBlock2d(mode1, mode2, hidden)
             )  
+        _fno_blocks.append(
+            FNOBlock2d(mode1, mode2, hidden, use_gelu=False, use_layernorm=False)
+            ) 
         self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
