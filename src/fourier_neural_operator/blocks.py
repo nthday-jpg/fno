@@ -112,7 +112,7 @@ class FNO(nn.Module):
             # periodic FFT sees a smoother, non-wrapping boundary.
             input = F.pad(input, (0, 0, pad_w, pad_w, pad_h, pad_h))
         lifted = self.lifting(input)
-        v = self.fno_blocks(lifted)
+        v = self.fno_blocks(lifted) + lifted
         projection = self.projection(v)
         if pad_h > 0 or pad_w > 0:
             projection = projection[
