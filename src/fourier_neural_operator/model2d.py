@@ -85,10 +85,7 @@ class FNO2d(nn.Module):
         if not 0.0 <= padding < 1.0:
             raise ValueError(f"padding must be in [0, 1), got {padding}")
         self.padding = padding
-        self.lift = nn.Sequential(
-            nn.Linear(in_channel, hidden),
-            nn.GELU()
-        )
+        self.lift = nn.Linear(in_channel, hidden)
         self.project = nn.Sequential(
             nn.Linear(hidden, hidden),
             nn.GELU(),
