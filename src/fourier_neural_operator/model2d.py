@@ -85,8 +85,8 @@ class FNO2d(nn.Module):
         if not 0.0 <= padding < 1.0:
             raise ValueError(f"padding must be in [0, 1), got {padding}")
         self.padding = padding
-        self.lifting = nn.Linear(in_channel, hidden)
-        self.projection = nn.Sequential(
+        self.lift = nn.Linear(in_channel, hidden)
+        self.project = nn.Sequential(
             nn.Linear(hidden, hidden),
             nn.GELU(),
             nn.Linear(hidden, out_channel),
@@ -104,7 +104,7 @@ class FNO2d(nn.Module):
 
     def forward(self, input: Tensor)->Tensor:
         height, width = input.shape[1], input.shape[2]
-        lifted = self.lifting(input)
+        lifted = self.lift(input)
         # Dynamic padding: scale the ratio by the current input resolution
         # and pad after lifting so the hidden features are padded.
         pad_h = int(height * self.padding)
@@ -114,7 +114,7 @@ class FNO2d(nn.Module):
             # periodic FFT sees a smoother, non-wrapping boundary.
             lifted = F.pad(lifted, (0, 0, pad_w, pad_w, pad_h, pad_h))
         v = self.fno_blocks(lifted)
-        projection = self.projection(v)
+        projection = self.project(v)
         if pad_h > 0 or pad_w > 0:
             projection = projection[
                 :, pad_h:pad_h + height, pad_w:pad_w + width, :
