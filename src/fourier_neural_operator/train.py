@@ -32,7 +32,7 @@ from tqdm.auto import tqdm
 from accelerate import Accelerator
 from accelerate.utils import set_seed
 
-from fourier_neural_operator.blocks import FNO
+from fourier_neural_operator.model2d import FNO
 from fourier_neural_operator.dataset import (
     MultiScaleDarcyDataset,
     load_dataset,

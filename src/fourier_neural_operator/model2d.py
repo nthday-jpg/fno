@@ -77,7 +77,7 @@ class FNOBlock2d(nn.Module):
             output = nn.functional.gelu(output)
         return output
 
-class FNO(nn.Module):
+class FNO2d(nn.Module):
     def __init__(self, mode1: int, mode2: int, 
                  n_layers: int, in_channel: int, out_channel: int, hidden: int,
                  padding: float = 0.0) -> None:
