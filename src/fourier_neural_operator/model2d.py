@@ -1,3 +1,5 @@
+import math
+
 from torch import fft
 import torch.nn as nn
 import torch.nn.functional as F
@@ -10,7 +12,7 @@ class SpectralConv2d(nn.Module):
         super().__init__()
         self.mode1, self.mode2 = mode1, mode2
 
-        scale = 1.0 / (in_channel * in_channel)
+        scale = 1.0 / math.sqrt(2*in_channel)
         # Store real/imaginary parts as a real tensor so AMP GradScaler works
         # (it does not support complex-valued parameters).
         self.weights1 = nn.Parameter(
@@ -44,7 +46,7 @@ class SpectralConv2d(nn.Module):
         weights2 = torch.view_as_complex(self.weights2)
 
         spectrum = fft.rfftn(input, dim=(1,2), norm="ortho")
-        out_ft = torch.zeros_like(spectrum)
+        out_ft = spectrum.new_zeros((*spectrum.shape[:-1], weights1.shape[-1]))
         out_ft[:, :self.mode1, :self.mode2, :] = torch.einsum(
             "bxyi,xyio->bxyo",
             spectrum[:, :self.mode1, :self.mode2, :],
