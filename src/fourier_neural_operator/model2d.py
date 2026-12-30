@@ -92,15 +92,14 @@ class FNO2d(nn.Module):
             nn.Linear(hidden, out_channel),
         )
 
-        _fno_blocks = []
+        self.fno_blocks = nn.Sequential()
         for i in range(n_layers-1):
-            _fno_blocks.append(
+            self.fno_blocks.append(
                 FNOBlock2d(mode1, mode2, hidden)
             )  
-        _fno_blocks.append(
+        self.fno_blocks.append(
             FNOBlock2d(mode1, mode2, hidden, use_gelu=False, use_layernorm=False)
             ) 
-        self.fno_blocks = nn.Sequential(*_fno_blocks)
 
     def forward(self, input: Tensor)->Tensor:
         height, width = input.shape[1], input.shape[2]
