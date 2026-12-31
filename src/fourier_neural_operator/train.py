@@ -32,7 +32,7 @@ from tqdm.auto import tqdm
 from accelerate import Accelerator
 from accelerate.utils import set_seed
 
-from fourier_neural_operator.model2d import FNO
+from fourier_neural_operator.model2d import FNO2d
 from fourier_neural_operator.dataset import (
     MultiScaleDarcyDataset,
     load_dataset,
@@ -260,7 +260,7 @@ def train(config: TrainConfig) -> dict[str, Any]:
         for res in eval_resolutions
     }
 
-    model = FNO(
+    model = FNO2d(
         mode1=config.mode1,
         mode2=config.mode2,
         n_layers=config.n_layers,
