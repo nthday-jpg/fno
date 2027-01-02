@@ -12,7 +12,7 @@ class SpectralConv2d(nn.Module):
         super().__init__()
         self.mode1, self.mode2 = mode1, mode2
 
-        scale = 1.0 / math.sqrt(in_channel*in_channel)
+        scale = 1.0 / in_channel
         # Store real/imaginary parts as a real tensor so AMP GradScaler works
         # (it does not support complex-valued parameters).
         self.weights1 = nn.Parameter(

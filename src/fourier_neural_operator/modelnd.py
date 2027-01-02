@@ -12,7 +12,7 @@ class SpectralConvnD(nn.Module):
         self.modes = tuple(modes)
         self.in_channel = in_channel
         self.corners = tuple(product((False, True), repeat=len(self.modes) - 1))
-        scale = 1.0 / (in_channel * in_channel)
+        scale = 1.0 / in_channel
 
         self.weights = nn.ParameterList(
             nn.Parameter(scale * torch.randn(*self.modes, in_channel, in_channel, 2))
